@@ -14,7 +14,13 @@ function bulletList(issues: TrackedIssue[], detail: (i: TrackedIssue) => string)
  * and a bit of personality. Deliberately does not editorialize failures
  * away: a real team would stop trusting this crew the first time it did.
  */
-export async function generateMorningReport(checkpoint: Checkpoint): Promise<string> {
+export async function generateMorningReport(
+  checkpoint: Checkpoint,
+  deps: { getQualityGateStatus?: typeof getQualityGateStatus } = {}
+): Promise<string> {
+  // Injectable only so tests can stand in for the real SonarQube Cloud
+  // call; every real call site leaves this as the default implementation.
+  const checkGate = deps.getQualityGateStatus ?? getQualityGateStatus;
   const all = Object.values(checkpoint.issues);
   const fixed = all.filter((i) => i.status === "fixed");
   const failed = all.filter((i) => i.status === "failed");
@@ -22,7 +28,7 @@ export async function generateMorningReport(checkpoint: Checkpoint): Promise<str
 
   let gateStatus = "unknown";
   try {
-    gateStatus = (await getQualityGateStatus()).status;
+    gateStatus = (await checkGate()).status;
   } catch {
     gateStatus = "could not be checked (is SONAR_TOKEN set?)";
   }

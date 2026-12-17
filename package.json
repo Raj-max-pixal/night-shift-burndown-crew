@@ -12,7 +12,7 @@
     "resume": "node dist/index.js resume",
     "report": "node dist/index.js report",
     "dev": "tsx src/index.ts start",
-    "test": "c8 --reporter=lcov --reporter=text -o coverage node --import tsx --experimental-test-module-mocks --test src/**/*.test.ts"
+    "test": "c8 --reporter=lcov --reporter=text -o coverage node --import tsx --test src/**/*.test.ts"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.0.1",

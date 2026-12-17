@@ -12,7 +12,14 @@ const exec = promisify(execFile);
  * times out, the working tree is reset so the next cycle starts clean
  * instead of inheriting a half-finished edit.
  */
-export async function fix(issue: TrackedIssue): Promise<boolean> {
+export async function fix(
+  issue: TrackedIssue,
+  deps: { dispatch?: typeof dispatchToTirion } = {}
+): Promise<boolean> {
+  // Injectable only so tests can stand in for the real Tirion process
+  // without spawning one; every real call site leaves this as the default.
+  const dispatch = deps.dispatch ?? dispatchToTirion;
+
   // Guards against a real failure mode seen in testing: if a previous
   // issue's fix was dispatched but the Verifier agent never got called for
   // it (small local models don't reliably loop over every tool call), its
@@ -26,7 +33,7 @@ export async function fix(issue: TrackedIssue): Promise<boolean> {
 
   await log("fix_start", { issue: issue.key, rule: issue.rule, attempt: issue.attempts });
 
-  const result = await dispatchToTirion(issue);
+  const result = await dispatch(issue);
 
   if (!result.ok) {
     await log("fix_dispatch_failed", { issue: issue.key, stderr: result.stderr.slice(0, 2000) });

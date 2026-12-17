@@ -3,17 +3,8 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TrackedIssue } from "../types.js";
+import { verify, hasTestScript, runTestsIfPresent, commitFix } from "./verifier.js";
 import { makeTempDir, cleanupTempDir, withCwd, initGitRepo, gitCommitAll, readGitHead } from "../testing/fixtures.js";
-
-const getQualityGateStatus = mock.fn(async () => ({ status: "OK" as const, raw: {} }));
-const runScanner = mock.fn(async () => ({ ceTaskId: "task-1" }));
-const waitForAnalysis = mock.fn(async () => "SUCCESS" as const);
-
-mock.module("../lib/sonar.js", {
-  exports: { getQualityGateStatus, runScanner, waitForAnalysis },
-});
-
-const { verify, hasTestScript, runTestsIfPresent, commitFix } = await import("./verifier.js");
 
 function issue(overrides: Partial<TrackedIssue> = {}): TrackedIssue {
   return {
@@ -25,6 +16,14 @@ function issue(overrides: Partial<TrackedIssue> = {}): TrackedIssue {
     status: "in_progress",
     attempts: 1,
     ...overrides,
+  };
+}
+
+function okDeps() {
+  return {
+    getQualityGateStatus: mock.fn(async () => ({ status: "OK" as const, raw: {} })),
+    runScanner: mock.fn(async () => ({ ceTaskId: "task-1" })),
+    waitForAnalysis: mock.fn(async () => "SUCCESS" as const),
   };
 }
 
@@ -100,22 +99,20 @@ test("commitFix commits the working tree and returns the new commit's full sha",
 });
 
 test("verify() lands the fix when tests pass, the scan succeeds, and the gate is OK", npmSpawnPosixOnly, async () => {
-  getQualityGateStatus.mock.resetCalls();
-  runScanner.mock.resetCalls();
-  waitForAnalysis.mock.resetCalls();
+  const deps = okDeps();
   const dir = await gitRepoFixture({ scripts: { test: "node -e \"process.exit(0)\"" } });
   try {
     await withCwd(dir, async () => {
       writeFileSync(join(dir, "fixed.txt"), "the fix\n");
       const theIssue = issue();
-      const landed = await verify(theIssue);
+      const landed = await verify(theIssue, deps);
 
       assert.equal(landed, true);
       assert.equal(theIssue.status, "fixed");
       assert.ok(theIssue.commitSha);
       assert.ok(theIssue.fixedAt);
-      assert.equal(runScanner.mock.callCount(), 1);
-      assert.equal(waitForAnalysis.mock.callCount(), 1);
+      assert.equal(deps.runScanner.mock.callCount(), 1);
+      assert.equal(deps.waitForAnalysis.mock.callCount(), 1);
     });
   } finally {
     cleanupTempDir(dir);
@@ -123,12 +120,13 @@ test("verify() lands the fix when tests pass, the scan succeeds, and the gate is
 });
 
 test("verify() rejects and resets the tree when the test suite fails after the fix", async () => {
+  const deps = okDeps();
   const dir = await gitRepoFixture({ scripts: { test: "node -e \"process.exit(1)\"" } });
   try {
     await withCwd(dir, async () => {
       writeFileSync(join(dir, "broken.txt"), "oops\n");
       const theIssue = issue();
-      const landed = await verify(theIssue);
+      const landed = await verify(theIssue, deps);
 
       assert.equal(landed, false);
       assert.equal(theIssue.status, "failed");
@@ -140,13 +138,14 @@ test("verify() rejects and resets the tree when the test suite fails after the f
 });
 
 test("verify() rejects when the quality gate is not OK after the fix, even if tests and scan pass", npmSpawnPosixOnly, async () => {
-  getQualityGateStatus.mock.mockImplementationOnce(async () => ({ status: "ERROR" as const, raw: {} }));
+  const deps = okDeps();
+  deps.getQualityGateStatus = mock.fn(async () => ({ status: "ERROR" as const, raw: {} }));
   const dir = await gitRepoFixture({ scripts: { test: "node -e \"process.exit(0)\"" } });
   try {
     await withCwd(dir, async () => {
       writeFileSync(join(dir, "fixed.txt"), "the fix\n");
       const theIssue = issue();
-      const landed = await verify(theIssue);
+      const landed = await verify(theIssue, deps);
 
       assert.equal(landed, false);
       assert.equal(theIssue.status, "failed");

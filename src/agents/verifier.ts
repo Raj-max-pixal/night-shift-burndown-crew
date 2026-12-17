@@ -14,7 +14,20 @@ const exec = promisify(execFile);
  * and only commits if both pass. Anything else gets the working tree reset
  * and the issue marked failed, so a flaky or wrong fix never lands on main.
  */
-export async function verify(issue: TrackedIssue): Promise<boolean> {
+export async function verify(
+  issue: TrackedIssue,
+  deps: {
+    getQualityGateStatus?: typeof getQualityGateStatus;
+    runScanner?: typeof runScanner;
+    waitForAnalysis?: typeof waitForAnalysis;
+  } = {}
+): Promise<boolean> {
+  // Injectable only so tests can stand in for real SonarQube Cloud calls;
+  // every real call site leaves these as the default, live implementations.
+  const checkGate = deps.getQualityGateStatus ?? getQualityGateStatus;
+  const scan = deps.runScanner ?? runScanner;
+  const wait = deps.waitForAnalysis ?? waitForAnalysis;
+
   await log("verify_start", { issue: issue.key });
   const testsOk = await runTestsIfPresent();
   if (!testsOk) {
@@ -26,7 +39,7 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
   }
 
   await log("verify_scan_start", { issue: issue.key });
-  const { ceTaskId } = await runScanner();
+  const { ceTaskId } = await scan();
   if (!ceTaskId) {
     await log("verify_scan_no_task", { issue: issue.key });
     await discardWorkingTreeChanges();
@@ -35,7 +48,7 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
     return false;
   }
 
-  const taskStatus = await waitForAnalysis(ceTaskId);
+  const taskStatus = await wait(ceTaskId);
   if (taskStatus !== "SUCCESS") {
     await log("verify_scan_task_failed", { issue: issue.key, taskStatus });
     await discardWorkingTreeChanges();
@@ -44,7 +57,7 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
     return false;
   }
 
-  const gate = await getQualityGateStatus();
+  const gate = await checkGate();
   if (gate.status !== "OK") {
     await log("verify_gate_failed", { issue: issue.key, gate: gate.status });
     await discardWorkingTreeChanges();

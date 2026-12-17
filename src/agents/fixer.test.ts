@@ -3,16 +3,8 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TrackedIssue } from "../types.js";
+import { fix, discardWorkingTreeChanges } from "./fixer.js";
 import { makeTempDir, cleanupTempDir, withCwd, initGitRepo, gitCommitAll } from "../testing/fixtures.js";
-
-mock.module("../lib/tirion.js", {
-  exports: {
-    dispatchToTirion: mock.fn(async () => ({ ok: true, stdout: "", stderr: "" })),
-  },
-});
-
-const { fix, discardWorkingTreeChanges } = await import("./fixer.js");
-const tirionMock = await import("../lib/tirion.js");
 
 function issue(overrides: Partial<TrackedIssue> = {}): TrackedIssue {
   return {
@@ -52,18 +44,20 @@ test("discardWorkingTreeChanges resets tracked edits and removes untracked files
   }
 });
 
-test("fix() discards any leftover dirty tree before dispatching, then logs ok on success", async () => {
+test("fix() discards any leftover dirty tree before dispatching, then reports ok on success", async () => {
+  const dispatch = mock.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
   const dir = await gitRepoFixture();
   try {
     await withCwd(dir, async () => {
       writeFileSync(join(dir, "untracked.txt"), "leftover from a previous half-finished fix\n");
 
       const theIssue = issue();
-      const ok = await fix(theIssue);
+      const ok = await fix(theIssue, { dispatch });
 
       assert.equal(ok, true);
       assert.equal(theIssue.status, "in_progress");
       assert.equal(theIssue.attempts, 1);
+      assert.equal(dispatch.mock.callCount(), 1);
       assert.equal(existsSync(join(dir, "untracked.txt")), false, "leftover dirty tree must be discarded first");
     });
   } finally {
@@ -72,14 +66,12 @@ test("fix() discards any leftover dirty tree before dispatching, then logs ok on
 });
 
 test("fix() marks the issue failed and resets the tree when Tirion reports failure", async () => {
-  const dispatch = tirionMock.dispatchToTirion as ReturnType<typeof mock.fn>;
-  dispatch.mock.mockImplementationOnce(async () => ({ ok: false, stdout: "", stderr: "tirion blew up" }));
-
+  const dispatch = mock.fn(async () => ({ ok: false, stdout: "", stderr: "tirion blew up" }));
   const dir = await gitRepoFixture();
   try {
     await withCwd(dir, async () => {
       const theIssue = issue();
-      const ok = await fix(theIssue);
+      const ok = await fix(theIssue, { dispatch });
 
       assert.equal(ok, false);
       assert.equal(theIssue.status, "failed");

@@ -4,12 +4,8 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import type { Checkpoint } from "../types.js";
+import { generateMorningReport } from "./reporter.js";
 import { makeTempDir, cleanupTempDir, withCwd } from "../testing/fixtures.js";
-
-const getQualityGateStatus = mock.fn(async () => ({ status: "OK" as const, raw: {} }));
-mock.module("../lib/sonar.js", { exports: { getQualityGateStatus } });
-
-const { generateMorningReport } = await import("./reporter.js");
 
 const TEMPLATE_SOURCE = await readFile(new URL("../../templates/morning-report.md", import.meta.url), "utf8");
 
@@ -20,6 +16,10 @@ function withTemplate(dir: string): void {
 
 function checkpointWith(issues: Checkpoint["issues"]): Checkpoint {
   return { projectKey: "proj-x", cycle: 4, issues, updatedAt: "x", startedAt: "2026-01-01T00:00:00.000Z" };
+}
+
+function okGate() {
+  return { getQualityGateStatus: mock.fn(async () => ({ status: "OK" as const, raw: {} })) };
 }
 
 test("generateMorningReport fills in every placeholder and writes a dated report file", async () => {
@@ -59,7 +59,7 @@ test("generateMorningReport fills in every placeholder and writes a dated report
         },
       });
 
-      const path = await generateMorningReport(checkpoint);
+      const path = await generateMorningReport(checkpoint, okGate());
       const written = readFileSync(path, "utf8");
 
       assert.match(written, /Covers project `proj-x`/);
@@ -87,7 +87,7 @@ test("generateMorningReport prints '_None._' for empty sections and a clean-run 
   try {
     withTemplate(dir);
     await withCwd(dir, async () => {
-      const path = await generateMorningReport(checkpointWith({}));
+      const path = await generateMorningReport(checkpointWith({}), okGate());
       const written = readFileSync(path, "utf8");
 
       assert.match(written, /## What actually got fixed\s+_None\._/);
@@ -99,14 +99,16 @@ test("generateMorningReport prints '_None._' for empty sections and a clean-run 
 });
 
 test("generateMorningReport reports an honest 'could not be checked' gate status if Sonar can't be reached", async () => {
-  getQualityGateStatus.mock.mockImplementationOnce(async () => {
-    throw new Error("SONAR_TOKEN is not set");
-  });
+  const deps = {
+    getQualityGateStatus: mock.fn(async () => {
+      throw new Error("SONAR_TOKEN is not set");
+    }),
+  };
   const dir = makeTempDir();
   try {
     withTemplate(dir);
     await withCwd(dir, async () => {
-      const path = await generateMorningReport(checkpointWith({}));
+      const path = await generateMorningReport(checkpointWith({}), deps);
       const written = readFileSync(path, "utf8");
       assert.match(written, /could not be checked \(is SONAR_TOKEN set\?\)/);
     });

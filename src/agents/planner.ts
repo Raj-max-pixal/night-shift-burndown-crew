@@ -8,9 +8,16 @@ import { log } from "../lib/logger.js";
  * the checkpoint (without disturbing anything already in flight or already
  * resolved), and hands the Fixer the next small batch to work on.
  */
-export async function plan(checkpoint: Checkpoint, batchSize: number): Promise<TrackedIssue[]> {
+export async function plan(
+  checkpoint: Checkpoint,
+  batchSize: number,
+  deps: { fetchOpenIssues?: typeof fetchOpenIssues } = {}
+): Promise<TrackedIssue[]> {
+  // Injectable only so tests can stand in for the real SonarQube Cloud
+  // call; every real call site leaves this as the default implementation.
+  const fetchIssues = deps.fetchOpenIssues ?? fetchOpenIssues;
   checkpoint.cycle += 1;
-  const discovered = await fetchOpenIssues(checkpoint.projectKey);
+  const discovered = await fetchIssues(checkpoint.projectKey);
   const before = Object.keys(checkpoint.issues).length;
   mergeDiscoveredIssues(checkpoint, discovered);
   const after = Object.keys(checkpoint.issues).length;
