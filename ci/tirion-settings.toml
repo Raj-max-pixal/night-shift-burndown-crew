@@ -7,7 +7,14 @@ authentication = { primary = { source = "none" } }
 
 [model_profiles.local]
 provider_profile = "ollama"
-base_model = "llama3.2"
+# llama3.2:1b, not the 3B used by Omega's own agents. Confirmed via real CI
+# runs: raising num_ctx didn't help because context window size only
+# affects memory allocation, not how many tokens get processed - Tirion's
+# own system prompt + built-in tool catalog is large, and chewing through
+# it on a GPU-less runner's CPU with the 3B model timed out at 3 minutes
+# with zero tool calls, every single time, at both 8192 and 32768. 1B cuts
+# that compute roughly 3x.
+base_model = "llama3.2:1b"
 # num_ctx is NOT a model_profiles key (confirmed: Tirion logged "unknown
 # setting ... its value is not used" when tried here) - it's set via the
 # OLLAMA_NUM_CTX env var instead (see the CI workflow and docs/SETUP.md).

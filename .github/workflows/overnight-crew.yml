@@ -28,17 +28,18 @@ env:
   SONAR_ORG: raj-max-pixal
   SONAR_PROJECT_KEY: Raj-max-pixal_night-shift-burndown-crew
   SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+  # Omega's own 4 agents (Planner/Fixer/Verifier/Reporter) use the 3B model
+  # via direct API calls and have been fast and reliable in every real run
+  # so far - this one is untouched. Tirion itself is the slow part (see
+  # ci/tirion-settings.toml): it's a separate process with its own much
+  # bigger system prompt + built-in tool catalog, pointed at llama3.2:1b
+  # instead, confirmed via real CI runs where the 3B model timed out with
+  # zero tool calls, every single time, regardless of context window size.
   MODEL_SPEC: ollama:llama3.2
   TIRION_CMD: tirion
   MAX_ISSUES_PER_CYCLE: 5
-  # Confirmed via `tirion config schema`: this overrides num_ctx directly.
-  # Tirion's 65,536-token default forces CPU-only inference on this
-  # GPU-less runner, which is what made every fix attempt time out in the
-  # first real test run. 8192 (tried next) was too small - Tirion's own
-  # prompt plus tool definitions needs ~8,554+ tokens just to start, so
-  # every call failed instantly instead. 32768 is the middle ground: still
-  # a quarter of the default, but comfortably fits the prompt.
   OLLAMA_NUM_CTX: "32768"
+  TIRION_TIMEOUT_SECONDS: "240"
 
 jobs:
   crew:
@@ -82,6 +83,7 @@ jobs:
             sleep 2
           done
           ollama pull llama3.2
+          ollama pull llama3.2:1b
 
       - name: Install Tirion and point it at the local model
         env:
