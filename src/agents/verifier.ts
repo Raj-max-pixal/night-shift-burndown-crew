@@ -14,6 +14,7 @@ const exec = promisify(execFile);
  * and the issue marked failed, so a flaky or wrong fix never lands on main.
  */
 export async function verify(issue: TrackedIssue): Promise<boolean> {
+  await log("verify_start", { issue: issue.key });
   const testsOk = await runTestsIfPresent();
   if (!testsOk) {
     await log("verify_tests_failed", { issue: issue.key });
@@ -23,6 +24,7 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
     return false;
   }
 
+  await log("verify_scan_start", { issue: issue.key });
   const { ceTaskId } = await runScanner();
   if (!ceTaskId) {
     await log("verify_scan_no_task", { issue: issue.key });

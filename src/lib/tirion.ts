@@ -29,11 +29,14 @@ function buildPrompt(issue: TrackedIssue): string {
   ].join("\n");
 }
 
+const TIRION_TIMEOUT_SECONDS = Number(process.env.TIRION_TIMEOUT_SECONDS ?? 180);
+
 function buildArgs(issue: TrackedIssue, cwd: string): string[] {
   return [
     "--cd", cwd,
     "--prompt-permission-mode", "fail-on-ask",
     "--format", "result-json",
+    "--timeout", String(TIRION_TIMEOUT_SECONDS),
     "--prompt", buildPrompt(issue),
   ];
 }

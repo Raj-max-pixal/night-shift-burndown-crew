@@ -64,6 +64,12 @@ export async function getQualityGateStatus(
  * vendor it. Resolves once the scanner process exits; the caller is
  * responsible for polling the resulting background task (see pollTask).
  */
+const SCANNER_TIMEOUT_MS = Number(process.env.SCANNER_TIMEOUT_MS ?? 5 * 60 * 1000);
+
+/** sonar-scanner has no built-in --timeout, unlike Tirion, so a hung process
+ * (e.g. a first-run JRE/plugin download that stalls) would otherwise block
+ * the whole crew forever with nothing logged - killing it after
+ * SCANNER_TIMEOUT_MS turns that into an ordinary "this fix failed". */
 export function runScanner(projectKey = PROJECT_KEY): Promise<{ ceTaskId: string | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -76,8 +82,16 @@ export function runScanner(projectKey = PROJECT_KEY): Promise<{ ceTaskId: string
       ],
       { stdio: "inherit" }
     );
-    child.on("error", reject);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`sonar-scanner timed out after ${SCANNER_TIMEOUT_MS}ms`));
+    }, SCANNER_TIMEOUT_MS);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
     child.on("exit", async (code) => {
+      clearTimeout(timer);
       if (code !== 0) {
         reject(new Error(`sonar-scanner exited with code ${code}`));
         return;
