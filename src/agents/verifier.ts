@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { TrackedIssue } from "../types.js";
 import { getQualityGateStatus, runScanner, waitForAnalysis } from "../lib/sonar.js";
@@ -60,14 +61,27 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
   return true;
 }
 
-async function runTestsIfPresent(): Promise<boolean> {
+async function hasTestScript(): Promise<boolean> {
   try {
-    await exec("npm", ["test", "--silent"]);
+    const raw = await readFile("package.json", "utf8");
+    const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
+    return Boolean(pkg.scripts?.test);
+  } catch {
+    return false;
+  }
+}
+
+/** Checking package.json directly, instead of pattern-matching npm's stderr
+ * for "no test script", is deliberate: `--silent` suppresses that exact
+ * text, which silently turned "nothing to test" into "test suite failed"
+ * for every single issue - a real bug caught by seeing every verification
+ * fail in a real CI run, not a hypothetical. */
+async function runTestsIfPresent(): Promise<boolean> {
+  if (!(await hasTestScript())) return true;
+  try {
+    await exec("npm", ["test"]);
     return true;
-  } catch (err) {
-    const message = (err as { stderr?: string }).stderr ?? "";
-    // No "test" script at all is not a failure - just nothing to run.
-    if (message.includes("Missing script")) return true;
+  } catch {
     return false;
   }
 }

@@ -34,8 +34,11 @@ env:
   # Confirmed via `tirion config schema`: this overrides num_ctx directly.
   # Tirion's 65,536-token default forces CPU-only inference on this
   # GPU-less runner, which is what made every fix attempt time out in the
-  # first real test run - 8192 is plenty for a single-issue prompt.
-  OLLAMA_NUM_CTX: "8192"
+  # first real test run. 8192 (tried next) was too small - Tirion's own
+  # prompt plus tool definitions needs ~8,554+ tokens just to start, so
+  # every call failed instantly instead. 32768 is the middle ground: still
+  # a quarter of the default, but comfortably fits the prompt.
+  OLLAMA_NUM_CTX: "32768"
 
 jobs:
   crew:
