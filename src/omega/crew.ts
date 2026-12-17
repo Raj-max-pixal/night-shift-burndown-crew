@@ -24,10 +24,13 @@ import { saveCheckpoint } from "../lib/checkpoint.js";
 import { log } from "../lib/logger.js";
 
 // Free-by-default: a local Ollama model, matching the hackathon's "use a
-// free local model" option. Override MODEL_SPEC (e.g. "anthropic:claude-sonnet-4-6",
-// "openai:gpt-4o-mini") and set that vendor's own API key env var to use a
-// paid provider instead - createProviderFromModel reads it for you.
-const MODEL_SPEC = process.env.MODEL_SPEC ?? "ollama:llama3.1";
+// free local model" option. Must be a tool-calling-capable model - phi3 and
+// some other small Ollama models return a 400 ("does not support tools"),
+// confirmed against a real local run; llama3.2 does. Override MODEL_SPEC
+// (e.g. "anthropic:claude-sonnet-4-6", "openai:gpt-4o-mini") and set that
+// vendor's own API key env var to use a paid provider instead -
+// createProviderFromModel reads it for you.
+const MODEL_SPEC = process.env.MODEL_SPEC ?? "ollama:llama3.2";
 
 function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
   const model = createProviderFromModel(MODEL_SPEC);

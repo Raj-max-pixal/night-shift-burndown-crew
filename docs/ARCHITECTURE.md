@@ -59,3 +59,18 @@
   (`src/lib/tirion.ts`). SonarQube isn't just a CI gate bolted on after the
   fact - it is literally the work queue the whole crew burns down
   (`src/agents/planner.ts`, `src/lib/sonar.ts`).
+
+## A known limitation of relying on a small free model to loop
+
+The Fixer and Verifier agents' instructions ask the model to call its tool
+once per issue in a batch, in order. Tested directly against a free local
+model (`ollama:llama3.2`) with a 3-item batch, it looped correctly both
+times it was tried - but a small model is not guaranteed to process every
+item in a larger batch every time. This is deliberately not a safety
+problem: an issue the model fails to call `dispatch_fix`/`verify_fix` on
+just stays `"pending"` and gets picked up again next cycle by the Planner -
+it is never silently dropped, half-fixed, or committed without
+verification. It only costs some throughput, not correctness. Keep
+`MAX_ISSUES_PER_CYCLE` small (5 or fewer) if you're running on a small
+local model; a stronger hosted model (set via `MODEL_SPEC`) will loop more
+reliably over bigger batches.
