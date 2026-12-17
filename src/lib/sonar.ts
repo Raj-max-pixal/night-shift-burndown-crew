@@ -77,10 +77,13 @@ const SONAR_SCANNER_CMD = process.env.SONAR_SCANNER_CMD ?? "sonar-scanner";
  * (e.g. a first-run JRE/plugin download that stalls) would otherwise block
  * the whole crew forever with nothing logged - killing it after
  * SCANNER_TIMEOUT_MS turns that into an ordinary "this fix failed". */
-export function runScanner(projectKey = PROJECT_KEY): Promise<{ ceTaskId: string | null }> {
+export function runScanner(
+  projectKey = PROJECT_KEY,
+  scannerCmd = SONAR_SCANNER_CMD
+): Promise<{ ceTaskId: string | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
-      SONAR_SCANNER_CMD,
+      scannerCmd,
       [
         `-Dsonar.projectKey=${projectKey}`,
         `-Dsonar.organization=${process.env.SONAR_ORG ?? ""}`,

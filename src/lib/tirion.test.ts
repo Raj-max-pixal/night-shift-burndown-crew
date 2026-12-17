@@ -62,10 +62,8 @@ test("dispatchToTirion resolves ok:true and parses result-json on a clean exit",
     const fakeTirion = join(dir, "fake-tirion.sh");
     writeFileSync(fakeTirion, '#!/bin/sh\necho \'{"outcome":"completed","final_text":"fixed it"}\'\nexit 0\n');
     chmodSync(fakeTirion, 0o755);
-    process.env.TIRION_CMD = fakeTirion;
-    const freshTirion = await import(`./tirion.js?cmd=${encodeURIComponent(fakeTirion)}`);
 
-    const result = await freshTirion.dispatchToTirion(issue(), dir);
+    const result = await tirion.dispatchToTirion(issue(), dir, fakeTirion);
     assert.equal(result.ok, true);
     assert.equal(result.outcome, "completed");
     assert.equal(result.finalText, "fixed it");
@@ -80,10 +78,8 @@ test("dispatchToTirion resolves ok:false when the process exits non-zero", posix
     const fakeTirion = join(dir, "fake-tirion-fail.sh");
     writeFileSync(fakeTirion, "#!/bin/sh\necho 'boom' 1>&2\nexit 2\n");
     chmodSync(fakeTirion, 0o755);
-    process.env.TIRION_CMD = fakeTirion;
-    const freshTirion = await import(`./tirion.js?cmd=${encodeURIComponent(fakeTirion)}`);
 
-    const result = await freshTirion.dispatchToTirion(issue(), dir);
+    const result = await tirion.dispatchToTirion(issue(), dir, fakeTirion);
     assert.equal(result.ok, false);
     assert.match(result.stderr, /boom/);
   } finally {

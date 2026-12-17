@@ -62,9 +62,13 @@ export function parseResultJson(stdout: string): { outcome?: string; finalText?:
  * call is deliberate: it keeps each unit of work small enough that the
  * checkpoint after it lands is meaningful, and it keeps Tirion's diff
  * reviewable by the Verifier before anything is committed. */
-export function dispatchToTirion(issue: TrackedIssue, cwd = process.cwd()): Promise<TirionResult> {
+export function dispatchToTirion(
+  issue: TrackedIssue,
+  cwd = process.cwd(),
+  tirionCmd = TIRION_CMD
+): Promise<TirionResult> {
   return new Promise((resolve) => {
-    const child = spawn(TIRION_CMD, buildArgs(issue, cwd), { cwd });
+    const child = spawn(tirionCmd, buildArgs(issue, cwd), { cwd });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (d) => (stdout += d.toString()));

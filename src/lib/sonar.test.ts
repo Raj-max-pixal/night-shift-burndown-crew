@@ -99,10 +99,9 @@ test("runScanner resolves the ceTaskId written to .scannerwork/report-task.txt",
       "#!/bin/sh\nmkdir -p .scannerwork\necho \"ceTaskId=FAKE-TASK-123\" > .scannerwork/report-task.txt\nexit 0\n"
     );
     chmodSync(scannerPath, 0o755);
-    process.env.SONAR_SCANNER_CMD = scannerPath;
 
     await withCwd(dir, async () => {
-      const result = await sonar.runScanner("test-project");
+      const result = await sonar.runScanner("test-project", scannerPath);
       assert.equal(result.ceTaskId, "FAKE-TASK-123");
     });
   } finally {
@@ -116,10 +115,9 @@ test("runScanner rejects when the scanner process exits non-zero", posixOnly, as
     const scannerPath = join(dir, "fake-scanner-fail.sh");
     writeFileSync(scannerPath, "#!/bin/sh\nexit 1\n");
     chmodSync(scannerPath, 0o755);
-    process.env.SONAR_SCANNER_CMD = scannerPath;
 
     await withCwd(dir, async () => {
-      await assert.rejects(() => sonar.runScanner("test-project"), /exited with code 1/);
+      await assert.rejects(() => sonar.runScanner("test-project", scannerPath), /exited with code 1/);
     });
   } finally {
     cleanupTempDir(dir);
