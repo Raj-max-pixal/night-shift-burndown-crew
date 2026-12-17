@@ -31,6 +31,11 @@ env:
   MODEL_SPEC: ollama:llama3.2
   TIRION_CMD: tirion
   MAX_ISSUES_PER_CYCLE: 5
+  # Confirmed via `tirion config schema`: this overrides num_ctx directly.
+  # Tirion's 65,536-token default forces CPU-only inference on this
+  # GPU-less runner, which is what made every fix attempt time out in the
+  # first real test run - 8192 is plenty for a single-issue prompt.
+  OLLAMA_NUM_CTX: "8192"
 
 jobs:
   crew:

@@ -8,6 +8,10 @@ authentication = { primary = { source = "none" } }
 [model_profiles.local]
 provider_profile = "ollama"
 base_model = "llama3.2"
+# Tirion's default (65,536 tokens) is far more than these short, single-issue
+# prompts need, and forces CPU-only inference on a GPU-less CI runner, which
+# is what made the first real test run time out on every single issue.
+num_ctx = 8192
 
 [roles]
 build = "local"
