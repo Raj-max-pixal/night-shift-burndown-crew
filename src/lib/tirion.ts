@@ -4,11 +4,13 @@ import type { TrackedIssue } from "../types.js";
 /**
  * Adapter around Tirion (Sonar's coding agent, https://www.tirioncode.com).
  *
- * IMPORTANT: Tirion is in beta and its CLI surface may change. The exact
- * flags below are a best-effort based on common "headless coding agent"
- * conventions (a one-shot prompt + working directory, non-interactive).
- * Before the real overnight run, confirm with `tirion --help` and adjust
- * the `buildArgs` function below to match - do not trust this blindly.
+ * Flags confirmed against the real docs.tirioncode.com/docs/automation/
+ * page: `--prompt`/`-p` runs one prompt and exits, `--cd` sets the working
+ * directory, `--prompt-permission-mode fail-on-ask` refuses anything that
+ * would otherwise pause for interactive approval (required for an
+ * unattended run), and `--format result-json` gives a single parseable
+ * JSON object (`final_text`, `outcome`, `session_id`, `usage`) on stdout
+ * instead of mixed prose.
  */
 const TIRION_CMD = process.env.TIRION_CMD ?? "tirion";
 
@@ -28,14 +30,29 @@ function buildPrompt(issue: TrackedIssue): string {
 }
 
 function buildArgs(issue: TrackedIssue, cwd: string): string[] {
-  // Placeholder invocation - verify against `tirion --help`:
-  return ["run", "--non-interactive", "--cwd", cwd, "--prompt", buildPrompt(issue)];
+  return [
+    "--cd", cwd,
+    "--prompt-permission-mode", "fail-on-ask",
+    "--format", "result-json",
+    "--prompt", buildPrompt(issue),
+  ];
 }
 
 export interface TirionResult {
   ok: boolean;
+  outcome?: string;
+  finalText?: string;
   stdout: string;
   stderr: string;
+}
+
+function parseResultJson(stdout: string): { outcome?: string; finalText?: string } {
+  try {
+    const parsed = JSON.parse(stdout.trim());
+    return { outcome: parsed.outcome, finalText: parsed.final_text };
+  } catch {
+    return {};
+  }
 }
 
 /** Dispatches one issue to Tirion and waits for it to finish. One issue per
@@ -53,7 +70,11 @@ export function dispatchToTirion(issue: TrackedIssue, cwd = process.cwd()): Prom
       resolve({ ok: false, stdout, stderr: `${stderr}\n${err.message}` });
     });
     child.on("exit", (code) => {
-      resolve({ ok: code === 0, stdout, stderr });
+      // Exit codes per docs.tirioncode.com/docs/automation/: 0 completed,
+      // 75 provider connection lost (safe to rerun), everything else is a
+      // real failure for this issue.
+      const { outcome, finalText } = parseResultJson(stdout);
+      resolve({ ok: code === 0, outcome, finalText, stdout, stderr });
     });
   });
 }

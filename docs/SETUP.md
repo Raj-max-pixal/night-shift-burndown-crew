@@ -11,7 +11,8 @@ free local model via Ollama instead of paying for a hosted one).
    once it exists on GitHub.
 3. Choose the free plan for public projects.
 4. Note your **organization key** and the **project key** it assigns.
-5. My Account → Security → generate a token. This is `SONAR_TOKEN`.
+5. My Account → Access Tokens (sonarcloud.io/account/security) → generate
+   a token. This is `SONAR_TOKEN`.
 6. Put `SONAR_TOKEN`, `SONAR_ORG`, `SONAR_PROJECT_KEY` into `.env` (copy
    `.env.example` first) AND into the repo's GitHub Actions secrets
    (Settings → Secrets and variables → Actions → New repository secret →
@@ -42,10 +43,11 @@ free local model via Ollama instead of paying for a hosted one).
    install for the library itself.
 2. Needs Node >=22.18 (`node --version` to check).
 3. The crew defaults to a **free local model** via Ollama
-   (`MODEL_SPEC=ollama:llama3.1`, see `src/omega/crew.ts`). Install Ollama
-   (ollama.com) and `ollama pull llama3.1`, or set `MODEL_SPEC` in `.env` to
-   a hosted model (e.g. `anthropic:claude-sonnet-4-6`) and export that
-   vendor's API key env var instead.
+   (`MODEL_SPEC=ollama:llama3.2` - `llama3.1` and some other small models
+   don't support tool-calling and fail with a 400 - see `src/omega/crew.ts`).
+   Install Ollama (ollama.com) and `ollama pull llama3.2`, or set
+   `MODEL_SPEC` in `.env` to a hosted model (e.g. `anthropic:claude-sonnet-4-6`)
+   and export that vendor's API key env var instead.
 4. Do NOT `npm install` anything from the `@omega` scope (different,
    unrelated package) - the hackathon rules call this out explicitly.
 
@@ -72,3 +74,24 @@ quickly. Before submitting, open Tirion on this repo and have it do real,
 visible work - extend the agents, fix issues Tirion itself finds, iterate on
 the prompts in `src/omega/crew.ts` and `src/lib/tirion.ts` - so the commit
 history actually shows Tirion as the primary builder, honestly.
+
+## 6. Running it unattended in CI (GitHub Actions) instead of your own PC
+
+`.github/workflows/overnight-crew.yml` runs the exact same crew on a
+GitHub-hosted runner - free for a public repo, no card required - so your
+PC doesn't need to stay on. Start it from the repo's **Actions** tab →
+"Overnight Burndown Crew" → **Run workflow**, or:
+
+```bash
+gh workflow run overnight-crew.yml
+```
+
+It installs Ollama + pulls `llama3.2`, installs Tirion and points it at
+that same local model (`ci/tirion-settings.toml`), installs the
+`sonar-scanner` CLI, then runs the crew. A GitHub-hosted job is hard-capped
+at 360 minutes, so the crew stops itself cleanly (final report written,
+state saved) a bit before that via `MAX_RUN_MINUTES` - resumable state is
+cached between runs, so running it two or more times back-to-back adds up
+to more than 6 hours of real unattended time, with each restore-from-cache
+boundary demonstrating the same "pull the plug and resume" property the
+local test script checks manually.

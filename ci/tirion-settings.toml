@@ -1,0 +1,13 @@
+# Tirion provider config for the CI overnight run - points Tirion at the
+# local, free Ollama server started earlier in the same job, so the run
+# costs nothing and needs no provider API key/secret.
+# Format per https://www.tirioncode.com/docs/local-models/
+[provider_profiles.ollama]
+authentication = { primary = { source = "none" } }
+
+[model_profiles.local]
+provider_profile = "ollama"
+base_model = "llama3.2"
+
+[roles]
+build = "local"

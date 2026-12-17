@@ -78,5 +78,14 @@ async function commitFix(issue: TrackedIssue): Promise<string> {
     `fix(sonar): resolve ${issue.rule} in ${issue.component} [${issue.key}]`,
   ]);
   const { stdout } = await exec("git", ["rev-parse", "HEAD"]);
+  // Push immediately so a fix already survives even if this run gets killed
+  // right after - not just committed locally. Non-fatal if it fails (e.g. a
+  // transient network blip): the commit is already safe on disk, and the
+  // next successful push (this fix's or a later one) carries it along.
+  try {
+    await exec("git", ["push"]);
+  } catch (err) {
+    await log("push_failed", { issue: issue.key, error: (err as Error).message });
+  }
   return stdout.trim();
 }

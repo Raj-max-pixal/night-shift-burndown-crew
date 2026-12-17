@@ -12,6 +12,12 @@ try {
 const CYCLE_INTERVAL_MS = Number(process.env.CYCLE_INTERVAL_MS ?? 10 * 60 * 1000); // 10 min
 const MAX_ISSUES_PER_CYCLE = Number(process.env.MAX_ISSUES_PER_CYCLE ?? 5);
 const REPORT_EVERY_N_CYCLES = Number(process.env.REPORT_EVERY_N_CYCLES ?? 6); // ~hourly at 10 min/cycle
+// Optional: for CI jobs with a hard wall-clock cap (e.g. GitHub Actions'
+// 360-minute limit on free runners). Leave unset for a real overnight run
+// on a machine that stays on - it then loops until killed, which is the
+// "pull the plug" scenario itself. When set, the loop exits cleanly (final
+// report written) with time to spare instead of being hard-killed mid-cycle.
+const MAX_RUN_MINUTES = process.env.MAX_RUN_MINUTES ? Number(process.env.MAX_RUN_MINUTES) : undefined;
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -36,8 +42,15 @@ async function runForever(): Promise<void> {
   await log("boot", { projectKey, resumedFromCycle: checkpoint.cycle, summary: summarize(checkpoint) });
 
   let cyclesSinceReport = 0;
+  const deadline = MAX_RUN_MINUTES ? Date.now() + MAX_RUN_MINUTES * 60 * 1000 : undefined;
 
   for (;;) {
+    if (deadline && Date.now() >= deadline) {
+      await log("deadline_reached", { maxRunMinutes: MAX_RUN_MINUTES });
+      await runReport(checkpoint);
+      return;
+    }
+
     try {
       const result = await runCycle(checkpoint, MAX_ISSUES_PER_CYCLE);
       await log("cycle_done", {
@@ -60,7 +73,8 @@ async function runForever(): Promise<void> {
       cyclesSinceReport = 0;
     }
 
-    await sleep(CYCLE_INTERVAL_MS);
+    const remaining = deadline ? deadline - Date.now() : undefined;
+    await sleep(remaining !== undefined ? Math.max(0, Math.min(CYCLE_INTERVAL_MS, remaining)) : CYCLE_INTERVAL_MS);
   }
 }
 

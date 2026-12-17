@@ -1,0 +1,121 @@
+name: Overnight Burndown Crew
+
+# Manual trigger only - this is the real "6+ hours unattended" run, not
+# something that should fire on every push. Start it from the Actions tab
+# ("Run workflow"), or `gh workflow run overnight-crew.yml`.
+#
+# GitHub-hosted runners hard-cap a job at 360 minutes. MAX_RUN_MINUTES
+# (passed to src/index.ts) makes the crew exit cleanly - final report
+# written, state saved - with time to spare instead of being killed mid
+# cycle. Each run resumes from the previous run's checkpoint (restored
+# from cache below), so two or more chained runs add up past 6 hours of
+# combined unattended time, and the restore/resume at each boundary *is*
+# the pull-the-plug property this hackathon judges, demonstrated for real
+# instead of only in the local scripts/pull-the-plug-test.*.
+on:
+  workflow_dispatch:
+    inputs:
+      maxRunMinutes:
+        description: "Minutes to run before writing a final report and stopping cleanly (leave headroom under the 360-minute hard cap for setup/teardown)"
+        default: "315"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  SONAR_HOST_URL: https://sonarcloud.io
+  SONAR_ORG: raj-max-pixal
+  SONAR_PROJECT_KEY: Raj-max-pixal_night-shift-burndown-crew
+  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+  MODEL_SPEC: ollama:llama3.2
+  TIRION_CMD: tirion
+  MAX_ISSUES_PER_CYCLE: 5
+
+jobs:
+  crew:
+    name: Run the Omega + Tirion burndown crew
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # SonarQube wants full history for blame data
+
+      - name: Configure git identity for automated fix commits
+        run: |
+          git config user.name "night-shift-crew[bot]"
+          git config user.email "night-shift-crew[bot]@users.noreply.github.com"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Restore checkpoint/log/report state from the previous run
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            state
+            logs
+            reports
+          key: crew-state-${{ github.run_id }}
+          restore-keys: |
+            crew-state-
+
+      - name: Install Ollama and pull the free local model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:11434 >/dev/null && break
+            sleep 2
+          done
+          ollama pull llama3.2
+
+      - name: Install Tirion and point it at the local model
+        env:
+          TIRION_SETTINGS_PATH: ${{ github.workspace }}/ci/tirion-settings.toml
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "TIRION_SETTINGS_PATH=$TIRION_SETTINGS_PATH" >> "$GITHUB_ENV"
+
+      - name: Install the sonar-scanner CLI
+        run: |
+          SCANNER_VERSION=8.5.0.16571
+          curl -sSLo /tmp/sonar-scanner.zip \
+            "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-${SCANNER_VERSION}-linux-x64.zip"
+          unzip -q /tmp/sonar-scanner.zip -d /opt
+          echo "/opt/sonar-scanner-${SCANNER_VERSION}-linux-x64/bin" >> "$GITHUB_PATH"
+
+      - name: Run the crew
+        env:
+          MAX_RUN_MINUTES: ${{ github.event.inputs.maxRunMinutes }}
+        run: node dist/index.js start
+
+      - name: Push any fixes Tirion landed this run
+        if: always()
+        run: git push || echo "Nothing new to push"
+
+      - name: Save checkpoint/log/report state for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            state
+            logs
+            reports
+          key: crew-state-${{ github.run_id }}
+
+      - name: Upload logs and report as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: overnight-run-${{ github.run_id }}
+          path: |
+            logs
+            reports
+          if-no-files-found: ignore
