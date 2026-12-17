@@ -1,0 +1,188 @@
+/**
+ * Omega wiring, written against the real installed type declarations of
+ * @future-agi/omega-core@1.4.2 / @future-agi/omega-sdk@1.4.2 (checked under
+ * node_modules after `npm install` - these are not guessed signatures).
+ *
+ * Four Omega agents - planner, fixer, verifier, reporter - each get exactly
+ * one tool wrapping the real logic in src/agents/*.ts and src/lib/*.ts.
+ * `defineCrew` runs them as an ordered pipeline (`Crew.kickoff`), with each
+ * later task receiving earlier tasks' JSON output via `context`. Omega owns
+ * *that* agents decide how to use their tool and what to hand the next
+ * agent; our own code still owns every invariant that must never depend on
+ * an LLM getting it right - checkpointing, "never commit an unverified
+ * fix", and "never redo a finished issue" all live in src/lib/checkpoint.ts
+ * and src/agents/verifier.ts, not here.
+ */
+import { agent, createOmega, tool } from "@future-agi/omega-sdk";
+import { defineCrew, createProviderFromModel } from "@future-agi/omega-core";
+import type { Checkpoint, CycleResult, TrackedIssue } from "../types.js";
+import { plan } from "../agents/planner.js";
+import { fix } from "../agents/fixer.js";
+import { verify } from "../agents/verifier.js";
+import { generateMorningReport } from "../agents/reporter.js";
+import { saveCheckpoint } from "../lib/checkpoint.js";
+import { log } from "../lib/logger.js";
+
+// Free-by-default: a local Ollama model, matching the hackathon's "use a
+// free local model" option. Override MODEL_SPEC (e.g. "anthropic:claude-sonnet-4-6",
+// "openai:gpt-4o-mini") and set that vendor's own API key env var to use a
+// paid provider instead - createProviderFromModel reads it for you.
+const MODEL_SPEC = process.env.MODEL_SPEC ?? "ollama:llama3.1";
+
+function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
+  const model = createProviderFromModel(MODEL_SPEC);
+
+  const getNextBatch = tool({
+    name: "get_next_batch",
+    description:
+      "Pulls open SonarQube Cloud issues, folds newly-seen ones into the checkpoint, and returns " +
+      "this cycle's batch of issues to work on (already-fixed or already-failed issues are excluded).",
+    execute: async () => {
+      const batch = await plan(checkpoint, batchSize);
+      return batch.map((i) => ({ key: i.key, rule: i.rule, component: i.component, severity: i.severity }));
+    },
+  });
+
+  const dispatchFix = tool({
+    name: "dispatch_fix",
+    description: "Hands one SonarQube issue, by its key, to Tirion for a minimal patch. Does not commit anything.",
+    inputSchema: { issueKey: "string" },
+    execute: async ({ issueKey }: { issueKey: string }) => {
+      const issue = checkpoint.issues[issueKey];
+      if (!issue) return { ok: false, reason: "unknown issue key" };
+      const ok = await fix(issue);
+      await saveCheckpoint(checkpoint);
+      return { ok, reason: "" };
+    },
+  });
+
+  const verifyFix = tool({
+    name: "verify_fix",
+    description:
+      "Runs tests and a fresh SonarQube scan for one issue, by its key, and only commits the fix if both pass.",
+    inputSchema: { issueKey: "string" },
+    execute: async ({ issueKey }: { issueKey: string }) => {
+      const issue = checkpoint.issues[issueKey];
+      if (!issue) return { ok: false, reason: "unknown issue key", status: "failed" as const };
+      const landed = await verify(issue);
+      await saveCheckpoint(checkpoint);
+      return { ok: landed, reason: "", status: issue.status };
+    },
+  });
+
+  const writeReport = tool({
+    name: "write_report",
+    description: "Writes the Morning Report for the project's current checkpoint state.",
+    execute: async () => {
+      const path = await generateMorningReport(checkpoint);
+      return { path };
+    },
+  });
+
+  const plannerAgent = agent({
+    id: "planner",
+    name: "Planner",
+    model: MODEL_SPEC,
+    instructions:
+      "Call get_next_batch exactly once. Return its result unchanged as your final answer, as a JSON array.",
+    tools: [getNextBatch],
+  });
+
+  const fixerAgent = agent({
+    id: "fixer",
+    name: "Fixer",
+    model: MODEL_SPEC,
+    instructions:
+      "You receive a JSON array of issues, each with a `key`. For every issue in the array, call " +
+      "dispatch_fix with that issue's key, one at a time, in the order given. Do not skip any. Once " +
+      "you have called dispatch_fix for every issue, return the full list of issue keys you called it " +
+      "for, as a JSON array of strings.",
+    tools: [dispatchFix],
+  });
+
+  const verifierAgent = agent({
+    id: "verifier",
+    name: "Verifier",
+    model: MODEL_SPEC,
+    instructions:
+      "You receive a JSON array of issue keys. For every key, call verify_fix with that key, one at a " +
+      "time, in the order given. Do not skip any. Return a JSON array of { issueKey, ok, status } for " +
+      "every key you verified.",
+    tools: [verifyFix],
+  });
+
+  const reporterAgent = agent({
+    id: "reporter",
+    name: "Reporter",
+    model: MODEL_SPEC,
+    instructions: "Call write_report exactly once and return the path it wrote to.",
+    tools: [writeReport],
+  });
+
+  const app = createOmega({
+    providers: [model],
+    agents: [plannerAgent, fixerAgent, verifierAgent, reporterAgent],
+  });
+
+  const crew = defineCrew({
+    app,
+    tasks: [
+      {
+        id: "plan",
+        agent: "planner",
+        description: "Fetch this cycle's batch of SonarQube issues to work on.",
+        expectedOutput: "A JSON array of issues, each with at least a `key` field.",
+      },
+      {
+        id: "fix",
+        agent: "fixer",
+        description: "Dispatch every issue from the plan task to Tirion, one at a time.",
+        expectedOutput: "A JSON array of the issue keys that were dispatched.",
+        context: ["plan"],
+      },
+      {
+        id: "verify",
+        agent: "verifier",
+        description: "Verify and, if safe, land every issue the fix task dispatched.",
+        expectedOutput: "A JSON array of { issueKey, ok, status } results.",
+        context: ["fix"],
+      },
+      {
+        id: "report",
+        agent: "reporter",
+        description: "Write the Morning Report once this cycle's verification is done.",
+        expectedOutput: "The file path the report was written to.",
+        context: ["verify"],
+      },
+    ],
+  });
+
+  return crew;
+}
+
+/**
+ * Runs exactly one planning cycle through the Omega crew above. Checkpoints
+ * are also saved inside dispatchFix/verifyFix themselves (after every single
+ * issue, not after the whole cycle) - the save here just covers the plan
+ * step's newly-discovered issues in case the process dies before any fix
+ * tool call happens.
+ */
+export async function runCycle(checkpoint: Checkpoint, batchSize: number): Promise<CycleResult> {
+  const crew = buildCrewForCycle(checkpoint, batchSize);
+
+  await crew.kickoff({}, { executionId: `cycle-${checkpoint.projectKey}-${checkpoint.cycle + 1}` });
+  await saveCheckpoint(checkpoint);
+
+  const all: TrackedIssue[] = Object.values(checkpoint.issues);
+  const result: CycleResult = {
+    attempted: all.filter((i) => i.attempts > 0),
+    fixed: all.filter((i) => i.status === "fixed"),
+    failed: all.filter((i) => i.status === "failed"),
+  };
+  await log("omega_cycle_done", { cycle: checkpoint.cycle, fixed: result.fixed.length, failed: result.failed.length });
+  return result;
+}
+
+export async function runReport(checkpoint: Checkpoint): Promise<string> {
+  return generateMorningReport(checkpoint);
+}

@@ -1,0 +1,114 @@
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import type { SonarIssue } from "../types.js";
+
+const HOST = process.env.SONAR_HOST_URL ?? "https://sonarcloud.io";
+const TOKEN = process.env.SONAR_TOKEN ?? "";
+const PROJECT_KEY = process.env.SONAR_PROJECT_KEY ?? "";
+
+function authHeaders(): Record<string, string> {
+  if (!TOKEN) {
+    throw new Error("SONAR_TOKEN is not set. Copy .env.example to .env and fill it in.");
+  }
+  return { Authorization: `Bearer ${TOKEN}` };
+}
+
+/** GET /api/issues/search - the Planner's work queue source. */
+export async function fetchOpenIssues(projectKey = PROJECT_KEY): Promise<SonarIssue[]> {
+  const url = new URL("/api/issues/search", HOST);
+  url.searchParams.set("componentKeys", projectKey);
+  url.searchParams.set("resolved", "false");
+  url.searchParams.set("ps", "100");
+  const res = await fetch(url, { headers: authHeaders() });
+  if (!res.ok) {
+    throw new Error(`SonarQube issues/search failed: ${res.status} ${await res.text()}`);
+  }
+  const body = (await res.json()) as {
+    issues: Array<{
+      key: string;
+      rule: string;
+      severity: string;
+      component: string;
+      line?: number;
+      message: string;
+    }>;
+  };
+  return body.issues.map((i) => ({
+    key: i.key,
+    rule: i.rule,
+    severity: i.severity,
+    component: i.component,
+    line: i.line,
+    message: i.message,
+  }));
+}
+
+/** GET /api/qualitygates/project_status - what the hackathon rules call
+ * "the quality gate passing on main". */
+export async function getQualityGateStatus(
+  projectKey = PROJECT_KEY
+): Promise<{ status: "OK" | "ERROR" | "NONE"; raw: unknown }> {
+  const url = new URL("/api/qualitygates/project_status", HOST);
+  url.searchParams.set("projectKey", projectKey);
+  const res = await fetch(url, { headers: authHeaders() });
+  if (!res.ok) {
+    throw new Error(`SonarQube quality gate check failed: ${res.status} ${await res.text()}`);
+  }
+  const body = (await res.json()) as { projectStatus: { status: "OK" | "ERROR" | "NONE" } };
+  return { status: body.projectStatus.status, raw: body };
+}
+
+/**
+ * Shells out to the sonar-scanner CLI to re-analyze the repo after a fix.
+ * Requires sonar-scanner on PATH (see docs/SETUP.md) - this project does not
+ * vendor it. Resolves once the scanner process exits; the caller is
+ * responsible for polling the resulting background task (see pollTask).
+ */
+export function runScanner(projectKey = PROJECT_KEY): Promise<{ ceTaskId: string | null }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "sonar-scanner",
+      [
+        `-Dsonar.projectKey=${projectKey}`,
+        `-Dsonar.organization=${process.env.SONAR_ORG ?? ""}`,
+        `-Dsonar.host.url=${HOST}`,
+        `-Dsonar.token=${TOKEN}`,
+      ],
+      { stdio: "inherit" }
+    );
+    child.on("error", reject);
+    child.on("exit", async (code) => {
+      if (code !== 0) {
+        reject(new Error(`sonar-scanner exited with code ${code}`));
+        return;
+      }
+      try {
+        const report = await readFile(".scannerwork/report-task.txt", "utf8");
+        const match = report.match(/ceTaskId=(.+)/);
+        resolve({ ceTaskId: match ? match[1].trim() : null });
+      } catch {
+        resolve({ ceTaskId: null });
+      }
+    });
+  });
+}
+
+/** GET /api/ce/task - poll until the background analysis finishes, so the
+ * Verifier never checks the quality gate against a stale, pre-fix scan. */
+export async function waitForAnalysis(
+  ceTaskId: string,
+  { timeoutMs = 120_000, intervalMs = 3_000 } = {}
+): Promise<"SUCCESS" | "FAILED" | "CANCELED" | "TIMEOUT"> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const url = new URL("/api/ce/task", HOST);
+    url.searchParams.set("id", ceTaskId);
+    const res = await fetch(url, { headers: authHeaders() });
+    const body = (await res.json()) as { task: { status: string } };
+    if (body.task.status === "SUCCESS" || body.task.status === "FAILED" || body.task.status === "CANCELED") {
+      return body.task.status as "SUCCESS" | "FAILED" | "CANCELED";
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return "TIMEOUT";
+}

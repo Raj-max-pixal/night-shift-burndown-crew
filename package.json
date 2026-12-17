@@ -1,0 +1,27 @@
+{
+  "name": "night-shift-burndown-crew",
+  "version": "0.1.0",
+  "description": "Omega agent crew that burns down a repo's SonarQube Cloud issue backlog overnight, dispatching each fix to Tirion and checkpointing after every issue so a restart never repeats finished work.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js start",
+    "resume": "node dist/index.js resume",
+    "report": "node dist/index.js report",
+    "dev": "tsx src/index.ts start"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.0.1",
+    "@future-agi/omega-sdk": "^1.0.1",
+    "@future-agi/omega-memory": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "license": "MIT"
+}
