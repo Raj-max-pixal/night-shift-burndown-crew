@@ -13,6 +13,14 @@ const exec = promisify(execFile);
  * instead of inheriting a half-finished edit.
  */
 export async function fix(issue: TrackedIssue): Promise<boolean> {
+  // Guards against a real failure mode seen in testing: if a previous
+  // issue's fix was dispatched but the Verifier agent never got called for
+  // it (small local models don't reliably loop over every tool call), its
+  // uncommitted edit would otherwise still be sitting in the working tree
+  // and silently mix into this issue's diff. Every fix starts from a clean
+  // tree - verify() is still the only thing that ever commits.
+  await discardWorkingTreeChanges();
+
   issue.status = "in_progress";
   issue.attempts += 1;
 
