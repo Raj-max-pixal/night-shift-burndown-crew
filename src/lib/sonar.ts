@@ -66,6 +66,13 @@ export async function getQualityGateStatus(
  */
 const SCANNER_TIMEOUT_MS = Number(process.env.SCANNER_TIMEOUT_MS ?? 5 * 60 * 1000);
 
+/** Sonar flags a bare command name here (S4036: PATH can be hijacked by
+ * anything writable earlier on it, e.g. a compromised CI step). Same fix as
+ * TIRION_CMD in tirion.ts: let the caller pin an absolute path. CI sets this
+ * to the exact installed binary (see overnight-crew.yml); the bare name
+ * stays only as the local-dev default, where PATH is the user's own. */
+const SONAR_SCANNER_CMD = process.env.SONAR_SCANNER_CMD ?? "sonar-scanner";
+
 /** sonar-scanner has no built-in --timeout, unlike Tirion, so a hung process
  * (e.g. a first-run JRE/plugin download that stalls) would otherwise block
  * the whole crew forever with nothing logged - killing it after
@@ -73,7 +80,7 @@ const SCANNER_TIMEOUT_MS = Number(process.env.SCANNER_TIMEOUT_MS ?? 5 * 60 * 100
 export function runScanner(projectKey = PROJECT_KEY): Promise<{ ceTaskId: string | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "sonar-scanner",
+      SONAR_SCANNER_CMD,
       [
         `-Dsonar.projectKey=${projectKey}`,
         `-Dsonar.organization=${process.env.SONAR_ORG ?? ""}`,
