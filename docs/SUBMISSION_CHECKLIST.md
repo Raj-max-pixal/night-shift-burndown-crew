@@ -22,7 +22,7 @@ take for you — each is marked with exactly what to do.
 1. sonarcloud.io → sign in with GitHub (Raj-max-pixal) → "+" → Analyze new
    project → this repo.
 2. Copy the org key and project key it gives you.
-3. My Account → Security → generate a token.
+3. My Account → Access Tokens → generate a token (sonarcloud.io/account/security).
 4. Put `SONAR_TOKEN` / `SONAR_ORG` / `SONAR_PROJECT_KEY` in `.env` (already
    created locally from `.env.example` - just fill in the three blanks).
 5. Add the same `SONAR_TOKEN` as a GitHub Actions secret on the repo
