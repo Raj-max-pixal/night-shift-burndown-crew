@@ -14,7 +14,7 @@ import type { TrackedIssue } from "../types.js";
  */
 const TIRION_CMD = process.env.TIRION_CMD ?? "tirion";
 
-function buildPrompt(issue: TrackedIssue): string {
+export function buildPrompt(issue: TrackedIssue): string {
   return [
     `Fix exactly one SonarQube issue and nothing else.`,
     `Rule: ${issue.rule}`,
@@ -31,7 +31,7 @@ function buildPrompt(issue: TrackedIssue): string {
 
 const TIRION_TIMEOUT_SECONDS = Number(process.env.TIRION_TIMEOUT_SECONDS ?? 180);
 
-function buildArgs(issue: TrackedIssue, cwd: string): string[] {
+export function buildArgs(issue: TrackedIssue, cwd: string): string[] {
   return [
     "--cd", cwd,
     "--prompt-permission-mode", "fail-on-ask",
@@ -49,7 +49,7 @@ export interface TirionResult {
   stderr: string;
 }
 
-function parseResultJson(stdout: string): { outcome?: string; finalText?: string } {
+export function parseResultJson(stdout: string): { outcome?: string; finalText?: string } {
   try {
     const parsed = JSON.parse(stdout.trim());
     return { outcome: parsed.outcome, finalText: parsed.final_text };

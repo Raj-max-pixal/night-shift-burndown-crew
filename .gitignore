@@ -1,5 +1,6 @@
 node_modules/
 dist/
+coverage/
 .env
 state/checkpoint.json
 logs/*.log

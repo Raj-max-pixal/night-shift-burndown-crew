@@ -61,7 +61,7 @@ export async function verify(issue: TrackedIssue): Promise<boolean> {
   return true;
 }
 
-async function hasTestScript(): Promise<boolean> {
+export async function hasTestScript(): Promise<boolean> {
   try {
     const raw = await readFile("package.json", "utf8");
     const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
@@ -76,7 +76,7 @@ async function hasTestScript(): Promise<boolean> {
  * text, which silently turned "nothing to test" into "test suite failed"
  * for every single issue - a real bug caught by seeing every verification
  * fail in a real CI run, not a hypothetical. */
-async function runTestsIfPresent(): Promise<boolean> {
+export async function runTestsIfPresent(): Promise<boolean> {
   if (!(await hasTestScript())) return true;
   try {
     await exec("npm", ["test"]);
@@ -86,7 +86,7 @@ async function runTestsIfPresent(): Promise<boolean> {
   }
 }
 
-async function commitFix(issue: TrackedIssue): Promise<string> {
+export async function commitFix(issue: TrackedIssue): Promise<string> {
   await exec("git", ["add", "-A"]);
   await exec("git", [
     "commit",
