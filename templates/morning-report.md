@@ -8,6 +8,7 @@ from `{{startedAt}}` to now, across {{cycleCount}} planning cycles.
 - 🟢 Fixed: **{{fixedCount}}**
 - 🔴 Failed (left alone, not force-committed): **{{failedCount}}**
 - ⚪ Still pending: **{{pendingCount}}**
+- 🟡 Given up on (exceeded retry limit): **{{skippedCount}}**
 - Quality gate on `main` right now: **{{gateStatus}}**
 
 ## What actually got fixed
@@ -25,6 +26,14 @@ a clean-looking number: a human should look at these before relying on them.
 ## Still untouched
 
 {{pendingList}}
+
+## Given up on
+
+These were attempted repeatedly and never reached a verified fix within the
+retry limit. Not force-landed, not silently dropped either - a human should
+look at these first.
+
+{{skippedList}}
 
 ## Confidence
 

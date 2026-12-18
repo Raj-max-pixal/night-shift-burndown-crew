@@ -82,6 +82,37 @@ test("generateMorningReport fills in every placeholder and writes a dated report
   }
 });
 
+test("generateMorningReport lists skipped issues separately from failed, and mentions them in the confidence note", async () => {
+  const dir = makeTempDir();
+  try {
+    withTemplate(dir);
+    await withCwd(dir, async () => {
+      const checkpoint = checkpointWith({
+        givenUp: {
+          key: "givenUp",
+          rule: "typescript:S9",
+          severity: "MAJOR",
+          component: "proj:src/d.ts",
+          message: "m",
+          status: "skipped",
+          attempts: 3,
+          lastError: "sonar-scanner timed out after 300000ms",
+        },
+      });
+
+      const path = await generateMorningReport(checkpoint, okGate());
+      const written = readFileSync(path, "utf8");
+
+      assert.match(written, /Given up on \(exceeded retry limit\): \*\*1\*\*/);
+      assert.match(written, /givenUp.*sonar-scanner timed out after 300000ms/);
+      assert.match(written, /1 issue\(s\) were given up on after repeated attempts/);
+      assert.doesNotMatch(written, /\{\{.*\}\}/, "every template placeholder must be substituted");
+    });
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
 test("generateMorningReport prints '_None._' for empty sections and a clean-run confidence note", async () => {
   const dir = makeTempDir();
   try {

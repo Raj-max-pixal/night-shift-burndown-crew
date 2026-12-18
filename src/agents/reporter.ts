@@ -25,6 +25,7 @@ export async function generateMorningReport(
   const fixed = all.filter((i) => i.status === "fixed");
   const failed = all.filter((i) => i.status === "failed");
   const pending = all.filter((i) => i.status === "pending" || i.status === "in_progress");
+  const skipped = all.filter((i) => i.status === "skipped");
 
   let gateStatus = "unknown";
   try {
@@ -34,9 +35,18 @@ export async function generateMorningReport(
   }
 
   const confidenceNote =
-    failed.length === 0
+    failed.length === 0 && skipped.length === 0
       ? "Everything attempted this run landed clean. No reason for a human to double-check before trusting it, but spot-check one anyway - that's the point of a morning report."
-      : `${failed.length} attempt(s) were correctly rejected rather than force-landed. That is the system working, not failing - but it means a human still has ${failed.length} issue(s) to fix by hand.`;
+      : [
+          failed.length > 0
+            ? `${failed.length} attempt(s) were correctly rejected rather than force-landed. That is the system working, not failing - but it means a human still has ${failed.length} issue(s) to fix by hand.`
+            : null,
+          skipped.length > 0
+            ? `${skipped.length} issue(s) were given up on after repeated attempts never reached a verified fix - not force-landed, not quietly dropped either. A human should look at these first.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ");
 
   const template = await readFile("templates/morning-report.md", "utf8");
   const rendered = template
@@ -52,6 +62,11 @@ export async function generateMorningReport(
     .replaceAll("{{fixedList}}", bulletList(fixed, (i) => `fixed in commit \`${i.commitSha?.slice(0, 8)}\``))
     .replaceAll("{{failedList}}", bulletList(failed, (i) => i.lastError ?? "no error captured"))
     .replaceAll("{{pendingList}}", bulletList(pending, () => "not attempted yet"))
+    .replaceAll("{{skippedCount}}", String(skipped.length))
+    .replaceAll(
+      "{{skippedList}}",
+      bulletList(skipped, (i) => i.lastError ?? `gave up after ${i.attempts} attempt(s)`)
+    )
     .replaceAll("{{confidenceNote}}", confidenceNote);
 
   await mkdir("reports", { recursive: true });

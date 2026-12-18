@@ -23,6 +23,8 @@ import { generateMorningReport } from "../agents/reporter.js";
 import { saveCheckpoint } from "../lib/checkpoint.js";
 import { log } from "../lib/logger.js";
 
+const MAX_ATTEMPTS_PER_ISSUE = Number(process.env.MAX_ATTEMPTS_PER_ISSUE ?? 3);
+
 // Free-by-default: a local Ollama model, matching the hackathon's "use a
 // free local model" option. Must be a tool-calling-capable model - phi3 and
 // some other small Ollama models return a 400 ("does not support tools"),
@@ -164,6 +166,55 @@ function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
 }
 
 /**
+ * Guards against a real failure mode seen in a 5+ hour live run: the
+ * Verifier agent is itself an LLM deciding whether to call verify_fix for
+ * every key the Fixer dispatched, and small local models don't reliably
+ * loop over every tool call (same caveat fixer.ts already documents for the
+ * Fixer/Verifier handoff). An issue the Fixer successfully dispatched but
+ * the Verifier never got around to verifying is left stuck at "in_progress"
+ * - which nextPendingIssues() treats as retryable, so the next cycle hands
+ * it straight back to the Fixer, which discards the unverified diff before
+ * redispatching. Nothing ever gave up on it, so this could repeat forever,
+ * burning a full Tirion dispatch (and its timeout) every cycle on an issue
+ * that can never reach a terminal state - which is exactly what happened:
+ * 9 successful dispatches, 0 fixed, after 5+ hours.
+ *
+ * This sweep is the deterministic backstop the agents' own comments already
+ * promise ("our own code still owns every invariant that must never depend
+ * on an LLM getting it right"): after every cycle, any issue still
+ * "in_progress" gets verified directly in code, no LLM involved. If
+ * verify() throws (a real possibility - it shells out to sonar-scanner and
+ * polls a live API), that counts as another failed attempt, not a hang.
+ * Once an issue has been through this enough times without landing, it is
+ * marked "skipped" instead of "pending" so it stops consuming every future
+ * cycle's batch and a human can see it was given up on, not silently stuck.
+ */
+export async function reconcileStuckIssues(
+  checkpoint: Checkpoint,
+  maxAttempts = MAX_ATTEMPTS_PER_ISSUE,
+  deps: { verify?: typeof verify } = {}
+): Promise<void> {
+  const doVerify = deps.verify ?? verify;
+
+  for (const issue of Object.values(checkpoint.issues)) {
+    if (issue.status !== "in_progress") continue;
+
+    try {
+      await doVerify(issue);
+    } catch (err) {
+      issue.lastError = (err as Error).message;
+    }
+
+    if (issue.status === "in_progress") {
+      issue.status = issue.attempts >= maxAttempts ? "skipped" : "pending";
+      await log("reconcile_stuck", { issue: issue.key, attempts: issue.attempts, newStatus: issue.status });
+    }
+
+    await saveCheckpoint(checkpoint);
+  }
+}
+
+/**
  * Runs exactly one planning cycle through the Omega crew above. Checkpoints
  * are also saved inside dispatchFix/verifyFix themselves (after every single
  * issue, not after the whole cycle) - the save here just covers the plan
@@ -174,6 +225,7 @@ export async function runCycle(checkpoint: Checkpoint, batchSize: number): Promi
   const crew = buildCrewForCycle(checkpoint, batchSize);
 
   await crew.kickoff({}, { executionId: `cycle-${checkpoint.projectKey}-${checkpoint.cycle + 1}` });
+  await reconcileStuckIssues(checkpoint);
   await saveCheckpoint(checkpoint);
 
   const all: TrackedIssue[] = Object.values(checkpoint.issues);
