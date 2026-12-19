@@ -1,6 +1,5 @@
 // Deliberate, minimal Sonar issue used to demonstrate the burndown crew.
-// The local variable below is never used, which SonarQube flags.
-export function sameCount(a: number, b: number): boolean {
-  const unusedDifference = a - b;
-  return a === b;
+// Identical expressions on both sides of a binary operator (S1764).
+export function isAlwaysEqual(value: number): boolean {
+  return value === value;
 }
