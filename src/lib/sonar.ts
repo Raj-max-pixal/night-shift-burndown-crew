@@ -13,34 +13,48 @@ function authHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${TOKEN}` };
 }
 
-/** GET /api/issues/search - the Planner's work queue source. */
+/** Sonar caps page size at 500; the old code read only the first 100 issues,
+ * so anything past that was invisible to the crew. Pages until exhausted. */
+const SEARCH_PAGE_SIZE = 500;
+
+/** GET /api/issues/search - the Planner's work queue source. Walks every page. */
 export async function fetchOpenIssues(projectKey = PROJECT_KEY): Promise<SonarIssue[]> {
-  const url = new URL("/api/issues/search", HOST);
-  url.searchParams.set("componentKeys", projectKey);
-  url.searchParams.set("resolved", "false");
-  url.searchParams.set("ps", "100");
-  const res = await fetch(url, { headers: authHeaders() });
-  if (!res.ok) {
-    throw new Error(`SonarQube issues/search failed: ${res.status} ${await res.text()}`);
+  const all: SonarIssue[] = [];
+  for (let page = 1; ; page++) {
+    const url = new URL("/api/issues/search", HOST);
+    url.searchParams.set("componentKeys", projectKey);
+    url.searchParams.set("resolved", "false");
+    url.searchParams.set("ps", String(SEARCH_PAGE_SIZE));
+    url.searchParams.set("p", String(page));
+    const res = await fetch(url, { headers: authHeaders() });
+    if (!res.ok) {
+      throw new Error(`SonarQube issues/search failed: ${res.status} ${await res.text()}`);
+    }
+    const body = (await res.json()) as {
+      issues: Array<{
+        key: string;
+        rule: string;
+        severity: string;
+        component: string;
+        line?: number;
+        message: string;
+      }>;
+      paging?: { total: number; pageIndex: number; pageSize: number };
+    };
+    for (const i of body.issues) {
+      all.push({
+        key: i.key,
+        rule: i.rule,
+        severity: i.severity,
+        component: i.component,
+        line: i.line,
+        message: i.message,
+      });
+    }
+    const total = body.paging?.total ?? 0;
+    if (!body.paging || body.issues.length === 0 || all.length >= total) break;
   }
-  const body = (await res.json()) as {
-    issues: Array<{
-      key: string;
-      rule: string;
-      severity: string;
-      component: string;
-      line?: number;
-      message: string;
-    }>;
-  };
-  return body.issues.map((i) => ({
-    key: i.key,
-    rule: i.rule,
-    severity: i.severity,
-    component: i.component,
-    line: i.line,
-    message: i.message,
-  }));
+  return all;
 }
 
 /** GET /api/qualitygates/project_status - what the hackathon rules call

@@ -48,30 +48,52 @@ function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
     },
   });
 
-  const dispatchFix = tool({
-    name: "dispatch_fix",
-    description: "Hands one SonarQube issue, by its key, to Tirion for a minimal patch. Does not commit anything.",
-    inputSchema: { issueKey: "string" },
-    execute: async ({ issueKey }: { issueKey: string }) => {
-      const issue = checkpoint.issues[issueKey];
-      if (!issue) return { ok: false, reason: "unknown issue key" };
-      const ok = await fix(issue);
-      await saveCheckpoint(checkpoint);
-      return { ok, reason: "" };
+  // Batch tools: the LLM makes ONE tool call per stage and the loop over
+  // issues runs in plain code. Previously the model was asked to make one
+  // call per issue, which on a small local model meant many extra
+  // round-trips per cycle and skipped items (see the reconcile sweep).
+  // Each issue still gets its own checkpoint write, inside fix()/verify().
+  const dispatchFixes = tool({
+    name: "dispatch_fixes",
+    description:
+      "Hands every SonarQube issue in the given keys to Tirion, one at a time, for a minimal patch. " +
+      "Does not commit anything.",
+    inputSchema: { issueKeys: "string[]" },
+    execute: async ({ issueKeys }: { issueKeys: string[] }) => {
+      const results: { issueKey: string; ok: boolean; reason: string }[] = [];
+      for (const issueKey of issueKeys) {
+        const issue = checkpoint.issues[issueKey];
+        if (!issue) {
+          results.push({ issueKey, ok: false, reason: "unknown issue key" });
+          continue;
+        }
+        const ok = await fix(issue);
+        await saveCheckpoint(checkpoint);
+        results.push({ issueKey, ok, reason: "" });
+      }
+      return results;
     },
   });
 
-  const verifyFix = tool({
-    name: "verify_fix",
+  const verifyFixes = tool({
+    name: "verify_fixes",
     description:
-      "Runs tests and a fresh SonarQube scan for one issue, by its key, and only commits the fix if both pass.",
-    inputSchema: { issueKey: "string" },
-    execute: async ({ issueKey }: { issueKey: string }) => {
-      const issue = checkpoint.issues[issueKey];
-      if (!issue) return { ok: false, reason: "unknown issue key", status: "failed" as const };
-      const landed = await verify(issue);
-      await saveCheckpoint(checkpoint);
-      return { ok: landed, reason: "", status: issue.status };
+      "Runs tests and a fresh SonarQube scan for every issue key given, one at a time, and only commits " +
+      "each fix if both pass.",
+    inputSchema: { issueKeys: "string[]" },
+    execute: async ({ issueKeys }: { issueKeys: string[] }) => {
+      const results: { issueKey: string; ok: boolean; status: string }[] = [];
+      for (const issueKey of issueKeys) {
+        const issue = checkpoint.issues[issueKey];
+        if (!issue) {
+          results.push({ issueKey, ok: false, status: "failed" });
+          continue;
+        }
+        const landed = await verify(issue);
+        await saveCheckpoint(checkpoint);
+        results.push({ issueKey, ok: landed, status: issue.status });
+      }
+      return results;
     },
   });
 
@@ -98,11 +120,9 @@ function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
     name: "Fixer",
     model: MODEL_SPEC,
     instructions:
-      "You receive a JSON array of issues, each with a `key`. For every issue in the array, call " +
-      "dispatch_fix with that issue's key, one at a time, in the order given. Do not skip any. Once " +
-      "you have called dispatch_fix for every issue, return the full list of issue keys you called it " +
-      "for, as a JSON array of strings.",
-    tools: [dispatchFix],
+      "You receive a JSON array of issues, each with a `key`. Call dispatch_fixes exactly once, passing " +
+      "the array of all those keys in the order given. Then return the keys as a JSON array of strings.",
+    tools: [dispatchFixes],
   });
 
   const verifierAgent = agent({
@@ -110,10 +130,9 @@ function buildCrewForCycle(checkpoint: Checkpoint, batchSize: number) {
     name: "Verifier",
     model: MODEL_SPEC,
     instructions:
-      "You receive a JSON array of issue keys. For every key, call verify_fix with that key, one at a " +
-      "time, in the order given. Do not skip any. Return a JSON array of { issueKey, ok, status } for " +
-      "every key you verified.",
-    tools: [verifyFix],
+      "You receive a JSON array of issue keys. Call verify_fixes exactly once, passing all of those keys " +
+      "in the order given. Return the tool's result unchanged as a JSON array of { issueKey, ok, status }.",
+    tools: [verifyFixes],
   });
 
   const reporterAgent = agent({

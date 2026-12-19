@@ -4,6 +4,9 @@
 # Format per https://www.tirioncode.com/docs/local-models/
 [provider_profiles.ollama]
 authentication = { primary = { source = "none" } }
+# Context window Tirion asks Ollama for. Without this it uses Tirion's
+# 65,536 default, and the 1B model then runs partly on CPU and times out.
+num_ctx = 32768
 
 [model_profiles.local]
 provider_profile = "ollama"
@@ -15,9 +18,9 @@ provider_profile = "ollama"
 # with zero tool calls, every single time, at both 8192 and 32768. 1B cuts
 # that compute roughly 3x.
 base_model = "llama3.2:1b"
-# num_ctx is NOT a model_profiles key (confirmed: Tirion logged "unknown
-# setting ... its value is not used" when tried here) - it's set via the
-# OLLAMA_NUM_CTX env var instead (see the CI workflow and docs/SETUP.md).
+# num_ctx belongs under [provider_profiles.ollama] (above), not under
+# [model_profiles.*]. Ollama's OLLAMA_NUM_CTX server variable does not
+# override it for Tirion's requests.
 
 [roles]
 build = "local"
