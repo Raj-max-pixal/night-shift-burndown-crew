@@ -44,6 +44,35 @@ test("fetchOpenIssues maps the Sonar API shape down to SonarIssue[]", async () =
   );
 });
 
+test("fetchOpenIssues walks every page instead of stopping at the first 100", async () => {
+  const pagesRequested: string[] = [];
+  await withMockedFetch(
+    (async (url: string | URL) => {
+      const u = new URL(String(url));
+      const p = Number(u.searchParams.get("p"));
+      pagesRequested.push(`${p}:${u.searchParams.get("ps")}`);
+      // 3 pages of 2 issues each = 5 total on the last page.
+      const count = p < 3 ? 2 : 1;
+      const issues = Array.from({ length: count }, (_, n) => ({
+        key: `k${p}-${n}`,
+        rule: "typescript:S1",
+        severity: "MINOR",
+        component: "c",
+        message: "m",
+      }));
+      return new Response(
+        JSON.stringify({ issues, paging: { total: 5, pageIndex: p, pageSize: 500 } }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch,
+    async () => {
+      const issues = await sonar.fetchOpenIssues("test-project");
+      assert.equal(issues.length, 5);
+      assert.deepEqual(pagesRequested, ["1:500", "2:500", "3:500"]);
+    }
+  );
+});
+
 test("fetchOpenIssues throws with the status and body when the API call fails", async () => {
   await withMockedFetch(
     (async () => new Response("server exploded", { status: 500 })) as unknown as typeof fetch,
