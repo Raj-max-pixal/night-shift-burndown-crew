@@ -1,5 +1,9 @@
 # Submission checklist
 
+> **Branch note:** the default branch is `master`, not `main`. Wherever this
+> checklist says "main" (for example, "quality gate passing on main"), it
+> means `master`.
+
 Everything below either exists already, or needs one action from a real
 account (SonarCloud, Tirion, X/LinkedIn, WeMakeDevs) that nobody else can
 take for you — each is marked with exactly what to do.

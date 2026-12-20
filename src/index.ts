@@ -9,7 +9,8 @@ try {
   // .env is optional locally if the shell already exports these vars.
 }
 
-const CYCLE_INTERVAL_MS = Number(process.env.CYCLE_INTERVAL_MS ?? 10 * 60 * 1000); // 10 min
+const CYCLE_INTERVAL_MS = Number(process.env.CYCLE_INTERVAL_MS ?? 10 * 60 * 1000); // 10 min, only when idle
+const BUSY_CYCLE_GAP_MS = Number(process.env.BUSY_CYCLE_GAP_MS ?? 5 * 1000); // gap between batches while work remains
 const MAX_ISSUES_PER_CYCLE = Number(process.env.MAX_ISSUES_PER_CYCLE ?? 5);
 const REPORT_EVERY_N_CYCLES = Number(process.env.REPORT_EVERY_N_CYCLES ?? 6); // ~hourly at 10 min/cycle
 // Optional: for CI jobs with a hard wall-clock cap (e.g. GitHub Actions'
@@ -73,8 +74,14 @@ async function runForever(): Promise<void> {
       cyclesSinceReport = 0;
     }
 
+    // Only idle-wait the full interval when there is genuinely nothing left
+    // to do. While issues are still pending, the next batch goes after a
+    // short gap - previously every cycle slept 10 minutes even with 100+
+    // issues queued, which was most of the wall-clock time of the night.
+    const hasPendingWork = summarize(checkpoint).pending > 0;
+    const wait = hasPendingWork ? BUSY_CYCLE_GAP_MS : CYCLE_INTERVAL_MS;
     const remaining = deadline ? deadline - Date.now() : undefined;
-    await sleep(remaining !== undefined ? Math.max(0, Math.min(CYCLE_INTERVAL_MS, remaining)) : CYCLE_INTERVAL_MS);
+    await sleep(remaining !== undefined ? Math.max(0, Math.min(wait, remaining)) : wait);
   }
 }
 
