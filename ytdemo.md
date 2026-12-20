@@ -18,4 +18,21 @@ Open a real reports/morning-report-*.md. Read the headline numbers out loud, inc
 
 Why "is it live" matters for #3 specifically
 
-Don't claim a fix "landed" in the video unless you've watched it happen in a run after my last two pushes (commits be231ba and 27436e2). The run I kicked off is still going — I'll tell you the real outcome the moment it finishes, and you should film that segment only once I confirm it's a genuine code change, not another empty commit. Everything else above (pull-the-plug, honest reporting, quality gate) is already independently verified and safe to record toda
+Don't claim a fix "landed" in the video unless you've watched it happen in a run after my last two pushes (commits be231ba and 27436e2). The run I kicked off is still going — I'll tell you the real outcome the moment it finishes, and you should film that segment only once I confirm it's a genuine code change, not another empty commit. Everything else above (pull-the-plug, honest reporting, quality gate) is already independently verified and safe to record today
+
+What you can explain — no UI needed, and that's normal for this project:
+
+This is a backend/CLI agent tool, not an app with a screen. Your "visuals" are: the terminal output scrolling live, a log file, a JSON checkpoint file, git log, and SonarCloud's own dashboard (that's an external web page you're using, not one you built — totally fine to show as evidence, judges expect it). Four things to point the camera at:
+
+1. Terminal running npm start / the GitHub Actions log — shows the agents working in real time (plan, fix_start, verify_ok).
+2. git log — the actual commit a fix produced, with a real SHA.
+3. state/checkpoint.json — proof of resumability (what survives a kill).
+4. SonarCloud's quality-gate page — proof the "gate passing on main" claim is real, not asserted.
+
+No frontend required. That's the whole demo.
+
+Is it working — clearly, right now:
+
+- ✅ Confirmed working: build, full test suite, CI quality gate on master (green right now), checkpointing/resume (code-tested and exercised by pull-the-plug-test), honest reporting (failures/skips shown, not hidden).
+- ❓ Not yet confirmed: whether a real code fix lands cleanly end-to-end on the current code. That's exactly what I'm checking right now — I triggered a live run 6 minutes ago, it's still going (Ollama/Tirion install + crew cycles takes time before the first real fix attempt even starts).
+
