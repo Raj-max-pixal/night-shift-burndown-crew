@@ -1,6 +1,0 @@
-organization=raj-max-pixal
-projectKey=Raj-max-pixal_night-shift-burndown-crew
-serverUrl=https://sonarcloud.io
-dashboardUrl=https://sonarcloud.io/dashboard?id=Raj-max-pixal_night-shift-burndown-crew&branch=master
-ceTaskId=AaKPg068ThlwnxbdTC-F
-ceTaskUrl=https://sonarcloud.io/api/ce/task?id=AaKPg068ThlwnxbdTC-F

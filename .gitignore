@@ -2,7 +2,19 @@ node_modules/
 dist/
 coverage/
 .env
-state/checkpoint.json
-logs/*.log
-*.log
 .DS_Store
+.scannerwork/
+
+# Everything the crew generates at runtime (checkpoint, logs, morning
+# reports) is machine-written output, not source - never committed. Each
+# directory keeps its .gitkeep so the empty folder itself still exists.
+# This also protects commitFix()'s `git add -A`: without this, a stray
+# generated file left over from this same cycle's own report/log writes
+# gets swept into the next "fix" commit alongside it (seen for real with
+# .scannerwork/, which was tracked by accident before this fix).
+state/*
+!state/.gitkeep
+logs/*
+!logs/.gitkeep
+reports/*
+!reports/.gitkeep

@@ -45,8 +45,13 @@ test("discardWorkingTreeChanges resets tracked edits and removes untracked files
 });
 
 test("fix() discards any leftover dirty tree before dispatching, then reports ok on success", async () => {
-  const dispatch = mock.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
   const dir = await gitRepoFixture();
+  // The dispatch mock stands in for Tirion actually editing a file - a real
+  // dispatch that reports ok:true but touches nothing is covered below.
+  const dispatch = mock.fn(async () => {
+    writeFileSync(join(dir, "committed.txt"), "fixed by tirion\n");
+    return { ok: true, stdout: "", stderr: "" };
+  });
   try {
     await withCwd(dir, async () => {
       writeFileSync(join(dir, "untracked.txt"), "leftover from a previous half-finished fix\n");
@@ -59,6 +64,26 @@ test("fix() discards any leftover dirty tree before dispatching, then reports ok
       assert.equal(theIssue.attempts, 1);
       assert.equal(dispatch.mock.callCount(), 1);
       assert.equal(existsSync(join(dir, "untracked.txt")), false, "leftover dirty tree must be discarded first");
+    });
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
+test("fix() fails the issue when Tirion reports ok but leaves no actual code change", async () => {
+  // Real failure mode from a live run: Tirion exits 0 without touching any
+  // file. Nothing downstream (tests, a fresh scan, the quality gate) can
+  // tell that apart from a genuine fix, so it must be caught right here.
+  const dispatch = mock.fn(async () => ({ ok: true, stdout: "", stderr: "" }));
+  const dir = await gitRepoFixture();
+  try {
+    await withCwd(dir, async () => {
+      const theIssue = issue();
+      const ok = await fix(theIssue, { dispatch });
+
+      assert.equal(ok, false);
+      assert.equal(theIssue.status, "failed");
+      assert.match(theIssue.lastError ?? "", /no code change to commit/);
     });
   } finally {
     cleanupTempDir(dir);
