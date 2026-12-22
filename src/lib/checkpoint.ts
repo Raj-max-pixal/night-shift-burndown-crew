@@ -40,17 +40,42 @@ export async function saveCheckpoint(checkpoint: Checkpoint): Promise<void> {
   await rename(tmpPath, CHECKPOINT_PATH);
 }
 
+/** How long a just-committed fix gets before SonarQube's own backlog is
+ * trusted over it. SonarQube Cloud re-analyses the branch asynchronously
+ * after a push, so for a short while a genuinely fixed issue can still be
+ * listed as open. */
+export const REOPEN_GRACE_MS = 60 * 60 * 1000;
+
 /** Merge newly-discovered Sonar issues into the checkpoint without touching
- * issues already in flight or already resolved. */
+ * issues already in flight or given up on. The one exception: an issue
+ * marked "fixed" that SonarQube still reports open after the grace window
+ * was never really fixed (for example, a fix that changed no code), so it
+ * goes back in the queue instead of being counted as a win forever.
+ * Returns the keys that were reopened. */
 export function mergeDiscoveredIssues(
   checkpoint: Checkpoint,
-  discovered: Omit<TrackedIssue, "status" | "attempts">[]
-): void {
+  discovered: Omit<TrackedIssue, "status" | "attempts">[],
+  now: number = Date.now()
+): string[] {
+  const reopened: string[] = [];
   for (const issue of discovered) {
-    if (!checkpoint.issues[issue.key]) {
+    const existing = checkpoint.issues[issue.key];
+    if (!existing) {
       checkpoint.issues[issue.key] = { ...issue, status: "pending", attempts: 0 };
+      continue;
+    }
+    const fixedAt = existing.fixedAt ? Date.parse(existing.fixedAt) : Number.NaN;
+    const graceOver = Number.isNaN(fixedAt) || now - fixedAt >= REOPEN_GRACE_MS;
+    if (existing.status === "fixed" && graceOver) {
+      existing.status = "pending";
+      existing.attempts = 0;
+      existing.lastError = `SonarQube still reports this issue open after commit ${existing.commitSha ?? "(unknown)"}; reopened`;
+      delete existing.fixedAt;
+      delete existing.commitSha;
+      reopened.push(issue.key);
     }
   }
+  return reopened;
 }
 
 /** The whole point of resumability: pick up exactly where the last run left

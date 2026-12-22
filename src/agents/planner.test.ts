@@ -31,6 +31,8 @@ function freshCheckpoint(): Checkpoint {
         status: "fixed",
         attempts: 1,
         commitSha: "abc123",
+        // Just landed: SonarQube may not have re-analysed the branch yet.
+        fixedAt: new Date().toISOString(),
       },
     },
     updatedAt: "x",
@@ -56,7 +58,7 @@ test("plan() bumps the cycle and tracks every newly discovered issue", async () 
   }
 });
 
-test("plan() never re-queues an issue Sonar still reports if we already fixed it", async () => {
+test("plan() does not re-queue a just-fixed issue while SonarQube catches up", async () => {
   const dir = makeTempDir();
   try {
     await withCwd(dir, async () => {
@@ -66,6 +68,22 @@ test("plan() never re-queues an issue Sonar still reports if we already fixed it
       assert.equal(checkpoint.issues["already-fixed"].status, "fixed", "fixed status must survive re-discovery");
       assert.ok(!batch.some((i) => i.key === "already-fixed"), "an already-fixed issue must not be handed back out");
       assert.ok(batch.some((i) => i.key === "new-1"));
+    });
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
+test("plan() re-queues a 'fixed' issue SonarQube still reports open long after the fix", async () => {
+  const dir = makeTempDir();
+  try {
+    await withCwd(dir, async () => {
+      const checkpoint = freshCheckpoint();
+      checkpoint.issues["already-fixed"].fixedAt = "2026-01-01T00:00:00Z";
+      const batch = await plan(checkpoint, 10, { fetchOpenIssues: fetchOpenIssuesStub() });
+
+      assert.equal(checkpoint.issues["already-fixed"].status, "pending");
+      assert.ok(batch.some((i) => i.key === "already-fixed"), "a fix SonarQube never confirmed goes back in the queue");
     });
   } finally {
     cleanupTempDir(dir);

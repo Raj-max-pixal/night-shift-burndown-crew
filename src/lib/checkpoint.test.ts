@@ -5,6 +5,7 @@ import {
   loadCheckpoint,
   saveCheckpoint,
   mergeDiscoveredIssues,
+  REOPEN_GRACE_MS,
   nextPendingIssues,
   summarize,
 } from "./checkpoint.js";
@@ -85,28 +86,58 @@ test("loadCheckpoint refuses a checkpoint written for a different project", asyn
   }
 });
 
-test("mergeDiscoveredIssues adds new issues as pending, never touches existing ones", () => {
+test("mergeDiscoveredIssues adds new issues as pending, never touches in-flight or given-up ones", () => {
   const checkpoint: Checkpoint = {
     projectKey: "p",
     cycle: 0,
     issues: {
-      "issue-1": trackedIssue({ status: "fixed", attempts: 2 }),
+      "issue-1": trackedIssue({ status: "failed", attempts: 2 }),
     },
     updatedAt: "x",
     startedAt: "x",
   };
 
-  mergeDiscoveredIssues(checkpoint, [
+  const reopened = mergeDiscoveredIssues(checkpoint, [
     { key: "issue-1", rule: "typescript:S0000", severity: "MINOR", component: "c", message: "changed message" },
     { key: "issue-2", rule: "typescript:S1111", severity: "MAJOR", component: "c2", message: "new" },
   ]);
 
-  assert.equal(checkpoint.issues["issue-1"].status, "fixed", "already-resolved issue must not be reset");
+  assert.deepEqual(reopened, []);
+  assert.equal(checkpoint.issues["issue-1"].status, "failed", "given-up issue must not be reset");
   assert.equal(checkpoint.issues["issue-1"].attempts, 2);
   assert.equal(checkpoint.issues["issue-1"].message, "example", "existing record is not overwritten at all");
 
   assert.equal(checkpoint.issues["issue-2"].status, "pending");
   assert.equal(checkpoint.issues["issue-2"].attempts, 0);
+});
+
+test("mergeDiscoveredIssues reopens a 'fixed' issue SonarQube still reports open after the grace window", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const checkpoint: Checkpoint = {
+    projectKey: "p",
+    cycle: 0,
+    issues: {
+      old: trackedIssue({ key: "old", status: "fixed", attempts: 3, fixedAt: new Date(now - REOPEN_GRACE_MS).toISOString(), commitSha: "abc123" }),
+      fresh: trackedIssue({ key: "fresh", status: "fixed", attempts: 1, fixedAt: new Date(now - 60_000).toISOString(), commitSha: "def456" }),
+      noDate: trackedIssue({ key: "noDate", status: "fixed", attempts: 1 }),
+      gone: trackedIssue({ key: "gone", status: "fixed", attempts: 1, fixedAt: "2026-01-01T00:00:00Z" }),
+    },
+    updatedAt: "x",
+    startedAt: "x",
+  };
+  const seen = (key: string) => ({ key, rule: "typescript:S0000", severity: "MINOR", component: "c", message: "m" });
+
+  const reopened = mergeDiscoveredIssues(checkpoint, [seen("old"), seen("fresh"), seen("noDate")], now);
+
+  assert.deepEqual(reopened.sort(), ["noDate", "old"]);
+  assert.equal(checkpoint.issues.old.status, "pending");
+  assert.equal(checkpoint.issues.old.attempts, 0);
+  assert.equal(checkpoint.issues.old.commitSha, undefined);
+  assert.equal(checkpoint.issues.old.fixedAt, undefined);
+  assert.match(checkpoint.issues.old.lastError ?? "", /abc123/);
+  assert.equal(checkpoint.issues.noDate.status, "pending");
+  assert.equal(checkpoint.issues.fresh.status, "fixed", "a just-landed fix gets time for SonarQube to re-analyse");
+  assert.equal(checkpoint.issues.gone.status, "fixed", "no longer reported open, so it stays fixed");
 });
 
 test("nextPendingIssues returns pending and in_progress, respects the limit, skips resolved", () => {

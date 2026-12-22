@@ -5,8 +5,8 @@ import { log } from "../lib/logger.js";
 
 /**
  * Planner: pulls the live SonarQube backlog, folds newly-seen issues into
- * the checkpoint (without disturbing anything already in flight or already
- * resolved), and hands the Fixer the next small batch to work on.
+ * the checkpoint (without disturbing anything already in flight, and reopening
+ * any "fixed" issue SonarQube still reports open), and hands the Fixer the next small batch to work on.
  */
 export async function plan(
   checkpoint: Checkpoint,
@@ -19,13 +19,14 @@ export async function plan(
   checkpoint.cycle += 1;
   const discovered = await fetchIssues(checkpoint.projectKey);
   const before = Object.keys(checkpoint.issues).length;
-  mergeDiscoveredIssues(checkpoint, discovered);
+  const reopened = mergeDiscoveredIssues(checkpoint, discovered);
   const after = Object.keys(checkpoint.issues).length;
 
   await log("plan", {
     cycle: checkpoint.cycle,
     sonarOpenIssues: discovered.length,
     newlyTracked: after - before,
+    reopened: reopened.length,
   });
 
   return nextPendingIssues(checkpoint, batchSize);
