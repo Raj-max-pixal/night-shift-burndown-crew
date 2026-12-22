@@ -81,6 +81,9 @@ Per the hackathon rules, every AI tool used is listed here:
   over active development. Disclosed here in the interest of being honest
   about how this repo came to exist.
 
+<img width="1536" height="1024" alt="Night Shift Burndown Crew Infographic" src="https://github.com/user-attachments/assets/02abbb6b-99f2-4b34-968c-61aae555ca51" />
+
+
 ## License
 
 MIT, see [`LICENSE`](LICENSE).
