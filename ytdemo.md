@@ -36,3 +36,15 @@ Is it working — clearly, right now:
 - ✅ Confirmed working: build, full test suite, CI quality gate on master (green right now), checkpointing/resume (code-tested and exercised by pull-the-plug-test), honest reporting (failures/skips shown, not hidden).
 - ❓ Not yet confirmed: whether a real code fix lands cleanly end-to-end on the current code. That's exactly what I'm checking right now — I triggered a live run 6 minutes ago, it's still going (Ollama/Tirion install + crew cycles takes time before the first real fix attempt even starts).
 
+
+-------
+
+
+What happens each night:
+
+SonarCloud finds the problems. It scans your repo's code and keeps a list of issues, such as bugs, bad patterns and security risks.
+The Planner agent reads that list.
+The Fixer agent hands one issue at a time to Tirion, an AI coding tool, which tries a small code fix.
+The Verifier agent reruns your tests and a fresh SonarCloud scan. It commits the fix only if both pass, and throws it away if not.
+The Reporter agent writes the Morning Report. It lists what got fixed (with the commit), what failed and why, and what it gave up on.
+So the report covers both the problems SonarCloud found and what the crew did about each one.
